@@ -1,25 +1,19 @@
 #include <Arduino.h>
 #include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include <U8g2lib.h>
 #include <WiFi.h>
 #include <time.h>
 #include "secrets.h"
-
-// 0.96" OLED dimensions (this version is being tested with the smaller screen given by ND's EIH)
-#define SCREEN_WIDTH 128
-#define SCREEN_HEIGHT 64
 
 // I2C pins labeled on the EIH board (data = 4, clock = 5)
 #define I2C_SDA 4
 #define I2C_SCL 5
 
-// Set up the OLED object over I2C (-1 = no dedicated reset pin)
-Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+U8G2_SSD1309_128X64_NONAME2_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE, I2C_SCL, I2C_SDA);
 
 // NTP server and timezone (Central Time with automatic daylight savings time adjustment)
-const char* NTP_SERVER = "pool.ntp.org";
-const char* TIMEZONE   = "CST6CDT,M3.2.0,M11.1.0";
+const char *NTP_SERVER = "pool.ntp.org";
+const char *TIMEZONE = "CST6CDT,M3.2.0,M11.1.0";
 
 // Timer to update the clock once per second without using delay()
 unsigned long lastClockUpdate = 0;
@@ -33,42 +27,39 @@ int currentScreen = 0; // 0 = clock, 1 = original message
 void connectWiFi()
 {
   // Wifi connection initiation message
-  display.clearDisplay();
-  display.setTextSize(1);
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(0, 0);
-  display.println("Connecting to WiFi...");
-  display.display();
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(0, 12, "Connecting to WiFi...");
+  u8g2.sendBuffer();
 
-  // Wifi mode and connection 
+  // Wifi mode and connection
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
   // Connection in progress indicator
   int dots = 0;
+  String dotStr = "";
   while (WiFi.status() != WL_CONNECTED)
   {
     delay(500);
     Serial.print(".");
-    display.print(".");
-    display.display();
+    dotStr += ".";
     dots++;
-    if (dots > 24)
+    if (dots > 20)
     {
       dots = 0;
-      display.clearDisplay();
-      display.setCursor(0, 0);
-      display.println("Still connecting...");
-      display.display();
+      dotStr = "";
     }
+    u8g2.clearBuffer();
+    u8g2.drawStr(0, 12, "Connecting to WiFi...");
+    u8g2.drawStr(0, 28, dotStr.c_str());
+    u8g2.sendBuffer();
   }
 
   // Success message
-  display.clearDisplay();
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(20, 30);
-  display.println("WiFi connected!");
-  display.display();
+  u8g2.clearBuffer();
+  u8g2.drawStr(20, 34, "WiFi connected!");
+  u8g2.sendBuffer();
   delay(2000);
   Serial.println("\nWiFi connected!");
   Serial.print("IP Address: ");
@@ -81,11 +72,10 @@ void drawClockScreen()
   struct tm timeInfo;
   if (!getLocalTime(&timeInfo))
   {
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setCursor(0, 24);
-    display.println("Syncing time...");
-    display.display();
+    u8g2.clearBuffer();
+    u8g2.setFont(u8g2_font_6x10_tf);
+    u8g2.drawStr(0, 32, "Syncing time...");
+    u8g2.sendBuffer();
     return;
   }
 
@@ -99,66 +89,42 @@ void drawClockScreen()
   strftime(ampmStr, sizeof(ampmStr), "%p", &timeInfo);
   strftime(dateStr, sizeof(dateStr), "%a, %b %d, %Y", &timeInfo);
 
-  display.clearDisplay();
+  u8g2.clearBuffer();
 
   // Large time display
-  display.setTextSize(3);
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(0, 10);
-  display.print(timeStr);
+  u8g2.setFont(u8g2_font_logisoso24_tn);
+  u8g2.drawStr(0, 34, timeStr);
 
   // Small seconds stacked above AM/PM
-  display.setTextSize(1);
-  display.setCursor(98, 10);
-  display.print(secStr);
-
-  // Small AM/PM next to the time
-  display.setTextSize(1);
-  display.setCursor(98, 24);
-  display.print(ampmStr);
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(75, 20, secStr);
+  u8g2.drawStr(75, 34, ampmStr);
 
   // Date underneath
-  display.setTextSize(1);
-  display.setCursor(0, 48);
-  display.print(dateStr);
-
-  display.display();
+  u8g2.drawStr(0, 56, dateStr);
+  u8g2.sendBuffer();
 }
 
 void drawMessageScreen()
 {
   // Clear the buffer and write text
-  display.clearDisplay();
-  display.setTextSize(2);
-  display.setTextColor(SSD1306_WHITE);
-  display.setCursor(0, 6);
-  display.println("Go Irish!");
-
-  display.setTextSize(1);
-  display.setCursor(0, 27);
-  display.println("Beat Iowa by 20");
-
-  display.setCursor(0, 40);
-  display.println("ESP32-C3 Online");
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_ncenB14_tr);
+  u8g2.drawStr(0, 20, "Go Irish!");
+  u8g2.setFont(u8g2_font_6x10_tf);
+  u8g2.drawStr(0, 38, "Beat Iowa by 20");
+  u8g2.drawStr(0, 52, "ESP32-C3 Online");
 
   // Push buffer to screen
-  display.display();
+  u8g2.sendBuffer();
 }
 
 void setup()
 {
   Serial.begin(115200); // start serial monitor for debugging
 
-  // hook up I2C to the OLED pins
-  Wire.begin(I2C_SDA, I2C_SCL);
-
-  // start OLED at default I2C address 0x3C
-  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
-  {
-    Serial.println("SSD1306 allocation failed");
-    while (1)
-      ; // Pause here with an infinite loop if the screen isn't detected
-  }
+  // Start the SSD1309 display
+  u8g2.begin();
 
   // Connect to Wi-Fi and configure NTP time first
   connectWiFi();
